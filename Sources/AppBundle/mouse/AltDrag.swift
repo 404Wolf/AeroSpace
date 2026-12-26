@@ -1,9 +1,9 @@
-@preconcurrency import AppKit
-@preconcurrency import CoreGraphics
+import AppKit
+import CoreGraphics
 import ApplicationServices
 
 // Left Option + left mouse drag uses Accessibility to move the window beneath
-// the pointer. Right Option stays available to Hex. AeroSpace sees the actual
+// the pointer. Right Option stays available to other apps. AeroSpace sees the actual
 // mouse button and AX move notifications, allowing its normal tiling drag logic.
 @MainActor
 final class AltDrag {
