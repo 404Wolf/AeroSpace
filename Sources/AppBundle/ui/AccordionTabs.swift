@@ -32,7 +32,7 @@ final class AccordionTabPanel: NSPanel {
             row.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 4),
             row.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -4),
             row.topAnchor.constraint(equalTo: surface.topAnchor, constant: 2),
-            row.heightAnchor.constraint(equalToConstant: AccordionTabs.height - 4)
+            row.heightAnchor.constraint(equalToConstant: AccordionTabs.height - 4),
         ])
     }
 
@@ -70,7 +70,7 @@ final class AccordionTabPanel: NSPanel {
                 button.attributedTitle = NSAttributedString(string: window.title, attributes: [
                     .font: NSFont.systemFont(ofSize: 11, weight: active ? .semibold : .regular),
                     .foregroundColor: active ? NSColor.white : NSColor(calibratedWhite: 0.76, alpha: 1),
-                    .paragraphStyle: paragraph
+                    .paragraphStyle: paragraph,
                 ])
                 button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 row.addArrangedSubview(button)
@@ -91,6 +91,10 @@ struct AccordionTab {
 final class AccordionTabs {
     static let shared = AccordionTabs()
     static let height: CGFloat = 24
+
+    static func reservedHeight(childCount: Int, enabled: Bool) -> CGFloat {
+        enabled && childCount > 0 ? height : 0
+    }
     private var panels: [ObjectIdentifier: AccordionTabPanel] = [:]
     private var visible: Set<ObjectIdentifier> = []
     private var titles: [OpaqueWindowId: String] = [:]
@@ -152,7 +156,8 @@ final class AccordionTabs {
         }
         if allIDs.allSatisfy({ borderEntries[$0] == nil }),
            let front = representatives.first(where: { $0.0 == active })?.1 as? MacWindow,
-           let frontID = front.macApp.nativeWindowId(of: front.windowId) {
+           let frontID = front.macApp.nativeWindowId(of: front.windowId)
+        {
             for wid in allIDs { borderEntries[wid] = "\(wid),-1,0,0,0,0" }
             borderEntries[frontID] = "\(frontID),\(Int(rect.height)),\(outline.minX),\(outline.minY),\(outline.width),\(outline.height)"
         }

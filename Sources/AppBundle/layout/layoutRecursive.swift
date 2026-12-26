@@ -159,11 +159,11 @@ extension TilingContainer {
         let showTabs = context.showTabs &&
             context.workspace.rootTilingContainer.mostRecentWindowRecursive?.isFullscreen != true &&
             TrayMenuModel.shared.isEnabled && !isUnitTest
-        let tabHeight = showTabs ? AccordionTabs.height : 0
-        if showTabs {
+        let tabHeight = AccordionTabs.reservedHeight(childCount: inhabitedChildren.count, enabled: showTabs)
+        if tabHeight > 0 {
             AccordionTabs.shared.show(self, children: inhabitedChildren, active: mruIndex,
-                rect: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: tabHeight),
-                outline: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: height))
+                                      rect: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: tabHeight),
+                                      outline: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: height))
         }
         for (index, child) in inhabitedChildren.enumerated() {
             var childContext = context

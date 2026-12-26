@@ -19,12 +19,12 @@ final class AltDrag {
         let kinds: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let mask = kinds.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                               eventsOfInterest: mask, callback: { _, type, event, ref in
-            guard let ref else { return Unmanaged.passUnretained(event) }
-            return MainActor.assumeIsolated {
-                unsafe Unmanaged<AltDrag>.fromOpaque(ref).takeUnretainedValue().handle(type, event)
-            }
-        }, userInfo: unsafe Unmanaged.passUnretained(self).toOpaque())
+                                eventsOfInterest: mask, callback: { _, type, event, ref in
+                                    guard let ref else { return Unmanaged.passUnretained(event) }
+                                    return MainActor.assumeIsolated {
+                                        unsafe Unmanaged<AltDrag>.fromOpaque(ref).takeUnretainedValue().handle(type, event)
+                                    }
+                                }, userInfo: unsafe Unmanaged.passUnretained(self).toOpaque())
         guard let tap else { return }
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
@@ -34,7 +34,7 @@ final class AltDrag {
     private func window(at point: CGPoint) -> AXUIElement? {
         var element: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success else { return nil }
-        for _ in 0..<30 {
+        for _ in 0 ..< 30 {
             guard let current = element else { return nil }
             var role: CFTypeRef?
             AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &role)
@@ -54,38 +54,38 @@ final class AltDrag {
             return Unmanaged.passUnretained(event)
         }
         switch type {
-        case .leftMouseDown:
-            let modifiers = event.flags.intersection([.maskAlternate, .maskCommand, .maskControl, .maskShift])
-            guard modifiers == .maskAlternate,
-                  CGEventSource.keyState(.combinedSessionState, key: 58),
-                  let window = window(at: event.location) else { break }
-            var pid: pid_t = 0
-            AXUIElementGetPid(window, &pid)
-            guard pid != ProcessInfo.processInfo.processIdentifier else { break }
-            var position: CFTypeRef?
-            var movable: DarwinBoolean = false
-            guard AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
-                  movable.boolValue,
-                  AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
-                  let position, CFGetTypeID(position) == AXValueGetTypeID(),
-                  AXValueGetValue(position as! AXValue, .cgPoint, &startWindow) else { break }
-            startMouse = event.location
-            dragged = window
-            NSRunningApplication(processIdentifier: pid)?.activate(options: [])
-            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-            return nil
-        case .leftMouseDragged:
-            if let dragged {
-                var position = CGPoint(x: startWindow.x + event.location.x - startMouse.x,
-                                       y: startWindow.y + event.location.y - startMouse.y)
-                if let value = AXValueCreate(.cgPoint, &position) {
-                    AXUIElementSetAttributeValue(dragged, kAXPositionAttribute as CFString, value)
-                }
+            case .leftMouseDown:
+                let modifiers = event.flags.intersection([.maskAlternate, .maskCommand, .maskControl, .maskShift])
+                guard modifiers == .maskAlternate,
+                      CGEventSource.keyState(.combinedSessionState, key: 58),
+                      let window = window(at: event.location) else { break }
+                var pid: pid_t = 0
+                AXUIElementGetPid(window, &pid)
+                guard pid != ProcessInfo.processInfo.processIdentifier else { break }
+                var position: CFTypeRef?
+                var movable: DarwinBoolean = false
+                guard AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
+                      movable.boolValue,
+                      AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+                      let position, CFGetTypeID(position) == AXValueGetTypeID(),
+                      AXValueGetValue(position as! AXValue, .cgPoint, &startWindow) else { break }
+                startMouse = event.location
+                dragged = window
+                NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                 return nil
-            }
-        case .leftMouseUp:
-            dragged = nil
-        default: break
+            case .leftMouseDragged:
+                if let dragged {
+                    var position = CGPoint(x: startWindow.x + event.location.x - startMouse.x,
+                                           y: startWindow.y + event.location.y - startMouse.y)
+                    if let value = AXValueCreate(.cgPoint, &position) {
+                        AXUIElementSetAttributeValue(dragged, kAXPositionAttribute as CFString, value)
+                    }
+                    return nil
+                }
+            case .leftMouseUp:
+                dragged = nil
+            default: break
         }
         return Unmanaged.passUnretained(event)
     }

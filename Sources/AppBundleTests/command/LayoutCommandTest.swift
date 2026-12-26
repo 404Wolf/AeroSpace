@@ -160,6 +160,13 @@ struct LayoutCommandTest {
         assertEquals(root.layoutDescription, .v_tiles([.window(1), .window(2)]))
     }
 
+    @Test func testAccordionTabHeight() {
+        assertEquals(AccordionTabs.reservedHeight(childCount: 0, enabled: true), 0)
+        assertEquals(AccordionTabs.reservedHeight(childCount: 1, enabled: true), AccordionTabs.height)
+        assertEquals(AccordionTabs.reservedHeight(childCount: 2, enabled: true), AccordionTabs.height)
+        assertEquals(AccordionTabs.reservedHeight(childCount: 1, enabled: false), 0)
+    }
+
     @Test func testChangeLayoutToAccordion() async {
         let root = Workspace.getOrCreate(byName: name).rootTilingContainer.apply {
             assertEquals(TestWindow.new(id: 1, parent: $0).focusWindow(), true)
