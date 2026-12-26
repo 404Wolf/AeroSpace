@@ -387,101 +387,87 @@ private func windowOrNil(_ any: Any?) -> WindowIdAndAxUiElementMock? {
     let potentialWindow = castToAxUiElementMock(any as AnyObject)
     // Filter out non-window objects (e.g. Finder's desktop)
     return switch potentialWindow.containingNativeWindowId() {
-        case .succ(let windowId): (windowId, potentialWindow)
-        case .fail, .timeout: nil
+        case .res(let windowId?): (windowId, potentialWindow)
+        case .res(nil), .timeout: nil
     }
 }
 
 extension AXUIElement: AxUiElementMock {
-    func getIndividual<Attr: ReadableAttr>(_ attr: Attr) -> AxResult<Attr.T> {
-        let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+    func getIndividual<Attr: ReadableAttr>(_ attr: Attr) -> ResOrTimeout<Attr.T?> {
+        let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \((axTaskLocalAppThreadToken?.idForDebug).prettyDescription)")
         defer { signposter.endInterval(#function, state) }
         var raw: AnyObject?
         return switch unsafe AXUIElementCopyAttributeValue(self, attr.key as CFString, &raw) {
-            case .success: raw.flatMap(attr.getter).map(AxResult.succ) ?? .fail
+            case .success: .res(raw.flatMap(attr.getter))
             case let error: .init(error)
         }
     }
 
-    func getMultiple<each Attr: ReadableAttr>(_ attr: repeat each Attr) -> (repeat AxResult<(each Attr).T>) {
+    func getMultiple<each Attr: ReadableAttr>(_ attr: repeat each Attr, stopOnError: Bool) -> (repeat ResOrTimeout<(each Attr).T?>) {
         var keys: [CFString] = []
         for attr in repeat each attr { keys.append(attr.key as CFString) }
-        let state = signposter.beginInterval(#function, "attrs: \(keys) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+        let state = signposter.beginInterval(#function, "attrs: \(keys) axTaskLocalAppThreadToken: \((axTaskLocalAppThreadToken?.idForDebug).prettyDescription)")
         defer { signposter.endInterval(#function, state) }
         var raw: CFArray?
-        let error = unsafe AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, [], &raw)
+        let error = unsafe AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, stopOnError ? .stopOnError : [], &raw)
         let values: [AnyObject] = error == .success ? raw as [AnyObject]? ?? [] : []
         let axValueTypeId = AXValueGetTypeID()
         let nullType = CFNullGetTypeID()
         var index = 0
-        func value<A: ReadableAttr>(_ attr: A) -> AxResult<A.T> {
+        func value<A: ReadableAttr>(_ attr: A) -> ResOrTimeout<A.T?> {
             defer { index += 1 }
             if error != .success { return .init(error) }
-            guard let value = values.getOrNil(atIndex: index) else { return .fail }
+            guard let value = values.getOrNil(atIndex: index) else { return .res(nil) }
             let type = CFGetTypeID(value)
-            if type == nullType { return .fail } // For confidence
+            if type == nullType { return .res(nil) } // For confidence
             // See AXUIElementCopyMultipleAttributeValues docs
             if type == axValueTypeId && AXValueGetType(value as! AXValue).rawValue == kAXValueAXErrorType {
                 var attrError: AXError = .failure
-                return unsafe AXValueGetValue(value as! AXValue, .axError, &attrError) ? .init(attrError) : .fail
+                return unsafe AXValueGetValue(value as! AXValue, .axError, &attrError) ? .init(attrError) : .res(nil)
             }
-            return attr.getter(value).map(AxResult.succ) ?? .fail
+            return .res(attr.getter(value))
         }
         return (repeat value(each attr))
     }
 
     @discardableResult func set<Attr: WritableAttr>(_ attr: Attr, _ value: Attr.T) -> Bool {
         if serverArgs.isReadOnly { return false }
-        let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+        let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \((axTaskLocalAppThreadToken?.idForDebug).prettyDescription)")
         defer { signposter.endInterval(#function, state) }
         guard let value = attr.setter(value) else { return false }
         return AXUIElementSetAttributeValue(self, attr.key as CFString, value) == .success
     }
 
-    func containingNativeWindowId() -> AxResult<CGWindowID> {
-        let state = signposter.beginInterval(#function, "axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+    func containingNativeWindowId() -> ResOrTimeout<CGWindowID?> {
+        let state = signposter.beginInterval(#function, "axTaskLocalAppThreadToken: \((axTaskLocalAppThreadToken?.idForDebug).prettyDescription)")
         defer { signposter.endInterval(#function, state) }
         var cgWindowId = CGWindowID()
         return switch unsafe _AXUIElementGetWindow(self, &cgWindowId) {
-            case .success: cgWindowId != kCGNullWindowID ? .succ(cgWindowId) : .fail
+            case .success: .res(cgWindowId != kCGNullWindowID ? cgWindowId : nil)
             case let error: .init(error)
         }
     }
 }
 
-enum AxResult<T> {
-    case succ(T)
-    case fail
-    case timeout
-
-    fileprivate init(_ error: AXError) {
-        // AXUIElementSetMessagingTimeout docs: "If the timeout is exceeded, kAXErrorCannotComplete is returned"
-        self = error == .cannotComplete ? .timeout : .fail
-    }
-
-    var valueOrNil: T? {
-        switch self {
-            case .succ(let value): value
-            case .fail, .timeout: nil
-        }
-    }
-
-    var asResOrTimeout: ResOrTimeout<T?> {
-        switch self {
-            case .succ(let value): .succ(value)
-            case .fail: .succ(nil)
-            case .timeout: .timeout
-        }
-    }
-}
-
 enum ResOrTimeout<T> {
-    case succ(T)
+    case res(T)
     case timeout
+
+    fileprivate init<U>(_ error: AXError) where T == U? {
+        // AXUIElementSetMessagingTimeout docs: "If the timeout is exceeded, kAXErrorCannotComplete is returned"
+        self = error == .cannotComplete ? .timeout : .res(nil)
+    }
 
     var valueOrNilIfTimeout: T? {
         switch self {
-            case .succ(let value): value
+            case .res(let value): value
+            case .timeout: nil
+        }
+    }
+
+    func valueOrNil<U>() -> U? where T == U? {
+        switch self {
+            case .res(let value): value
             case .timeout: nil
         }
     }
@@ -490,14 +476,14 @@ enum ResOrTimeout<T> {
 extension ResOrTimeout {
     func map<R>(_ transform: (T) -> R) -> ResOrTimeout<R> {
         switch self {
-            case .succ(let value): .succ(transform(value))
+            case .res(let value): .res(transform(value))
             case .timeout: .timeout
         }
     }
 
     func flatMap<R>(_ transform: (T) -> ResOrTimeout<R>) -> ResOrTimeout<R> {
         switch self {
-            case .succ(let value): transform(value)
+            case .res(let value): transform(value)
             case .timeout: .timeout
         }
     }
@@ -506,15 +492,15 @@ extension ResOrTimeout {
 extension ResOrTimeout<Bool> {
     func or(_ other: () -> ResOrTimeout<Bool>) -> ResOrTimeout<Bool> {
         switch self {
-            case .succ(true), .timeout: self
-            case .succ(false): other()
+            case .res(true), .timeout: self
+            case .res(false): other()
         }
     }
 
     func and(_ other: () -> ResOrTimeout<Bool>) -> ResOrTimeout<Bool> {
         switch self {
-            case .succ(false), .timeout: self
-            case .succ(true): other()
+            case .res(false), .timeout: self
+            case .res(true): other()
         }
     }
 }
@@ -523,8 +509,11 @@ extension ResOrTimeout: Sendable where T: Sendable {}
 extension ResOrTimeout: Equatable where T: Equatable {}
 
 extension AXObserver {
-    static func new(_ pid: pid_t, _ handler: AXObserverCallback) -> AXObserver? {
+    static func new(_ pid: pid_t, _ handler: AXObserverCallback) -> Res<AXObserver, AXError> {
         var observer: AXObserver? = nil
-        return unsafe AXObserverCreate(pid, handler, &observer) == .success ? observer : nil
+        return switch unsafe AXObserverCreate(pid, handler, &observer) {
+            case .success: observer.map(Res.success) ?? .failure(.failure)
+            case let error: .failure(error)
+        }
     }
 }
