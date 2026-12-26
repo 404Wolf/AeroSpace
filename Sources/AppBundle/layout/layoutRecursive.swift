@@ -68,6 +68,7 @@ extension TreeNode {
 private struct LayoutContext {
     let workspace: Workspace
     let resolvedGaps: ResolvedGaps
+    var showTabs = true
 
     @MainActor
     init(_ workspace: Workspace) {
@@ -155,34 +156,25 @@ extension TilingContainer {
         let inhabitedChildren = inhabitedChildren
 
         guard let mruIndex: Int = mostRecentInhabitedChild?.ownIndex(in: .inhabitedOnly) else { return }
+        let showTabs = context.showTabs &&
+            context.workspace.rootTilingContainer.mostRecentWindowRecursive?.isFullscreen != true &&
+            TrayMenuModel.shared.isEnabled && !isUnitTest
+        let tabHeight = showTabs ? AccordionTabs.height : 0
+        if showTabs {
+            AccordionTabs.shared.show(self, children: inhabitedChildren, active: mruIndex,
+                rect: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: tabHeight),
+                outline: Rect(topLeftX: point.x, topLeftY: point.y, width: width, height: height))
+        }
         for (index, child) in inhabitedChildren.enumerated() {
-            let padding = CGFloat(config.accordionPadding)
-            let (lPadding, rPadding): (CGFloat, CGFloat) = switch index {
-                case 0 where inhabitedChildren.count == 1: (0, 0)
-                case 0:                                    (0, padding)
-                case inhabitedChildren.indices.last:       (padding, 0)
-                case mruIndex - 1:                         (0, 2 * padding)
-                case mruIndex + 1:                         (2 * padding, 0)
-                default:                                   (padding, padding)
-            }
-            switch orientation {
-                case .h:
-                    try await child.layoutRecursive(
-                        point + Point(x: lPadding, y: 0),
-                        width: width - rPadding - lPadding,
-                        height: height,
-                        virtual: virtual,
-                        context,
-                    )
-                case .v:
-                    try await child.layoutRecursive(
-                        point + Point(x: 0, y: lPadding),
-                        width: width,
-                        height: height - lPadding - rPadding,
-                        virtual: virtual,
-                        context,
-                    )
-            }
+            var childContext = context
+            childContext.showTabs = context.showTabs && index == mruIndex
+            try await child.layoutRecursive(
+                point + Point(x: 0, y: tabHeight),
+                width: width,
+                height: height - tabHeight,
+                virtual: virtual,
+                childContext,
+            )
         }
     }
 }

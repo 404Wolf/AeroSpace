@@ -9,6 +9,7 @@ import Foundation
         unsafe _isUnitTest = false
         initServerArgs()
         await waitForAccessibilityPermission_nonCancellable()
+        AltDrag.shared.startIfTrusted()
         // The default is 6 seconds. Change it to 1 second
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
         if isDebug {
